@@ -29,6 +29,9 @@ var highBoards, highBoardSet = parseHighBoards(os.Getenv("BOARD_HIGH"))
 var keywordSubscribersForBoard = keyword.SubscribersE
 var authorSubscribersForBoard = author.SubscribersE
 var delayedArticleBatchSpan = jobDurationFromEnv("PTT_DELAYED_ARTICLE_BATCH_SPAN", defaultDelayedArticleBatchSpan)
+var fetchNewArticlesForCheck = func(ctx context.Context, bd *board.Board) error {
+	return bd.WithNewArticlesContext(ctx)
+}
 
 func parseHighBoards(value string) ([]*board.Board, map[string]struct{}) {
 	boards := make([]*board.Board, 0)
@@ -288,7 +291,8 @@ func checkNewArticle(ctx context.Context, bd *board.Board, _ chan *board.Board) 
 	if bd == nil || !board.PollingAllowed(bd.Name) {
 		return
 	}
-	if err := bd.WithNewArticlesContext(ctx); err != nil {
+	bd.LatestWindowOnly = !strings.EqualFold(strings.TrimSpace(bd.Name), "stock")
+	if err := fetchNewArticlesForCheck(ctx, bd); err != nil {
 		log.WithField("board", bd.Name).WithError(err).Warn("Skip Board Cursor After Fetch Or Storage Error")
 		return
 	}

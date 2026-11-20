@@ -73,14 +73,17 @@ func (pttArticleSource) CurrentPage(ctx context.Context, boardName string) (int,
 }
 
 type Board struct {
-	Name            string
-	Articles        article.Articles
-	OnlineArticles  article.Articles
-	NewArticles     article.Articles
-	driver          Driver
-	cacher          Cacher
-	articleSource   articleSource
-	catchUpMaxPages int
+	Name           string
+	Articles       article.Articles
+	OnlineArticles article.Articles
+	NewArticles    article.Articles
+	// LatestWindowOnly is an explicit generic-poller policy. Other callers
+	// retain strict catch-up by default, and Stock always retains it.
+	LatestWindowOnly bool `json:"-"`
+	driver           Driver
+	cacher           Cacher
+	articleSource    articleSource
+	catchUpMaxPages  int
 }
 
 func NewBoard(drive Driver, cache Cacher) *Board {
@@ -193,6 +196,18 @@ func newArticlesContext(ctx context.Context, bd Board) (newArticles, onlineArtic
 
 	newArticles, catchUpRequired := articlesAfterSavedHighWater(savedArticles, onlineArticles)
 	if !catchUpRequired {
+		return newArticles, onlineArticles, nil
+	}
+	if bd.LatestWindowOnly && !strings.EqualFold(strings.TrimSpace(bd.Name), "stock") {
+		if ctx != nil && ctx.Err() != nil {
+			return nil, onlineArticles, ctx.Err()
+		}
+		// A valid current snapshot is already available. Generic non-Stock
+		// subscriptions prefer its new articles over crawling an unavailable
+		// history gap. The caller must still enqueue before saving this snapshot.
+		log.WithFields(log.Fields{
+			"board": bd.Name, "count": len(newArticles), "observed": len(onlineArticles),
+		}).Info("Use Latest Window Without Historical Catch-Up")
 		return newArticles, onlineArticles, nil
 	}
 

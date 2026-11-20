@@ -28,13 +28,14 @@ func (catchUpTestDriver) Save(string, article.Articles) error { return nil }
 func (catchUpTestDriver) Delete(string) error                 { return nil }
 
 type catchUpTestSource struct {
-	atom        article.Articles
-	atomErr     error
-	currentPage int
-	currentErr  error
-	pages       map[int]article.Articles
-	pageErrors  map[int]error
-	htmlCalls   []int
+	atom         article.Articles
+	atomErr      error
+	currentPage  int
+	currentErr   error
+	currentCalls int
+	pages        map[int]article.Articles
+	pageErrors   map[int]error
+	htmlCalls    []int
 }
 
 func (s *catchUpTestSource) FetchAtom(context.Context, string) (article.Articles, error) {
@@ -50,6 +51,7 @@ func (s *catchUpTestSource) FetchHTML(_ context.Context, _ string, page int) (ar
 }
 
 func (s *catchUpTestSource) CurrentPage(context.Context, string) (int, error) {
+	s.currentCalls++
 	return s.currentPage, s.currentErr
 }
 

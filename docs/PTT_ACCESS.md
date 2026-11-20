@@ -37,12 +37,13 @@ PTT 使用者條款未提供爬取頻率授權，也提醒非 PTT 或未授權�
 7. 每個 PTT response body 都必須關閉，slot 才會釋放；整合測試涵蓋序列化與 backlog 間隔。
 8. 使用誠實且可設定的 `PTT_USER_AGENT`，禁止偽裝 Googlebot、代理輪換、CAPTCHA bypass 等規避手段。
 9. 限制級頁面只有在操作者明確設定 `PTT_OVER18=true` 後才加入 cookie；否則 crawler 回傳明確的 consent error。
-10. Atom 小視窗內找不到已保存的文章邊界、且所有項目都比 cursor 新時，才依 `PTT_CATCHUP_MAX_PAGES` 從 HTML 新頁向舊頁有限回溯。完整 `M/G.<timestamp>.A.<hash>` identity 保留同秒多篇；抓取失敗或達上限時不更新 cursor。
-11. 看板從無有效訂閱轉為啟用時，訂閱 transaction 會原子寫入啟用時間 watermark；第一次 poll 只通知啟用時間之後的文章，不以靜默 baseline 吞掉等待 limiter 期間的新文。若這段期間超出 Atom 視窗，仍走相同的 bounded catch-up。同一批補抓文章的發文時間跨度達 `PTT_DELAYED_ARTICLE_BATCH_SPAN`（預設 10 分鐘）時，該批命中的通知開頭會標示為延遲補發並附上原發文時間；判定只依文章資料，因此 outbox 重試時內容與 event ID 保持穩定。
+10. Atom 小視窗內找不到已保存的文章邊界、且所有項目都比 cursor 新時，才依 `PTT_CATCHUP_MAX_PAGES` 從 HTML 新頁向舊頁有限回溯。完整 `M/G.<timestamp>.A.<hash>` identity 保留同秒多篇；抓取失敗或達上限時不更新 cursor。一般非 Stock 訂閱的最新視窗例外見第 16 項。
+11. 看板從無有效訂閱轉為啟用時，訂閱 transaction 會原子寫入啟用時間 watermark；第一次 poll 只通知啟用時間之後的文章，不以靜默 baseline 吞掉等待 limiter 期間的新文。若這段期間超出 Atom 視窗，預設仍走相同的 bounded catch-up；一般非 Stock 訂閱例外見第 16 項。同一批補抓文章的發文時間跨度達 `PTT_DELAYED_ARTICLE_BATCH_SPAN`（預設 10 分鐘）時，該批命中的通知開頭會標示為延遲補發並附上原發文時間；判定只依文章資料，因此 outbox 重試時內容與 event ID 保持穩定。
 12. 推爆統計依 `PTT_PUSHSUM_MAX_PAGES` 限制每輪 HTML 頁數；只有完整到達 48 小時邊界或第 1 頁才提交通知狀態。中途錯誤、無法解析或達頁數上限都保留舊狀態重試。
 13. `BOARD_HIGH` 只是優先順序提示；每輪會與實際有訂閱者的看板取交集，不為未訂閱看板增加流量。
 14. 留言 cursor 保存完整 occurrence snapshot、隨機 tracking epoch 與 hash-chain revision，並在 enqueue 前先保存不可變 pending transition。Stage、無事件 advance 與 enqueue 後 commit 都以完整 Redis state JSON 做 CAS；只有 command 建立新訂閱可以無條件 reset lifecycle，因此並行 checker 不能覆寫新 epoch 或刪除別人的 pending。頁面結構不完整、推文欄位/時間無法解析，或已追蹤非空頁突然變空時都不推進 cursor；保守策略可能在極端刪留言情況少量重複，但不會靜默漏掉確定的新 suffix。
 15. PTT HTML 最多接受 8 MiB，實際會多讀 1 byte 判斷超限；超限頁不交給 HTML parser，避免被自動補齊的截斷文件推進 cursor。Board HTML 還必須有唯一 main/action/list/paging container，每筆未刪文章需有唯一 canonical link，每筆都需有完整 title/date/author；異常 200 會回 typed error，不會 panic 或提交部分清單。
+16. 2026-11-20 一般訂閱採用的例外：經操作者明確選擇，非 Stock 看板以成功取得的最新文章視窗為優先。若舊進度已超出該視窗，直接處理視窗內的新文，不再為缺口翻查歷史 HTML；缺口可能包含當日稍早文章，並非固定小時數或午夜界線。這項政策只由一般看板 checker 明確啟用，`Stock`（不分大小寫）與 Stock 專家追蹤維持完整、有界補抓。抓最新視窗、讀取儲存、取消、取得訂閱者或寫入 outbox 失敗時，原有不推進 cursor 的規則保持；可用文章仍須先成功加入 durable outbox 才保存新視窗。原有最新頁 fallback、全域反機器人冷卻與通知文字／event ID 協定保持不變。
 
 若要刻意用每 10 分鐘一次的節奏觀察 transport reset，而不是讓模糊的 reset/EOF 訊號啟動額外 cooldown，需同時明確設定：
 
