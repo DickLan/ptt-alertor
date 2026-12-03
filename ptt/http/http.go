@@ -14,6 +14,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	log "github.com/Ptt-Alertor/logrus"
 )
 
 const defaultUserAgent = "Ptt-Alertor/5.0 (+https://github.com/Ptt-Alertor/ptt-alertor)"
@@ -191,6 +193,7 @@ func DoWithClient(client *http.Client, req *http.Request) (*http.Response, error
 		}
 
 		if resp.StatusCode == http.StatusForbidden {
+			log.WithFields(log.Fields{"status": resp.StatusCode, "path": req.URL.Path}).Warn("PTT access response")
 			// A 403 may be an operator block/challenge. Cool down globally and do
 			// not attempt to bypass it.
 			if err := setBlockCooldown(req.Context(), forbiddenDelay); err != nil {
@@ -206,6 +209,7 @@ func DoWithClient(client *http.Client, req *http.Request) (*http.Response, error
 
 		delay := retryDelay(resp, attempt)
 		if resp.StatusCode == http.StatusTooManyRequests {
+			log.WithFields(log.Fields{"status": resp.StatusCode, "path": req.URL.Path}).Warn("PTT access response")
 			if err := setBlockCooldown(req.Context(), delay); err != nil {
 				releaseResponse(resp)
 				return nil, err
@@ -404,6 +408,7 @@ func setBlockCooldown(_ context.Context, minimum time.Duration) error {
 // ReportChallenge applies the same host-wide cooldown as an HTTP 403 when a
 // higher-level parser recognizes a 200 anti-bot challenge page.
 func ReportChallenge() {
+	log.Warn("PTT suspected challenge page")
 	_ = setBlockCooldown(context.Background(), forbiddenDelay)
 }
 
