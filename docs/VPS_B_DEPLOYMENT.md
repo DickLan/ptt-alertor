@@ -26,6 +26,13 @@ rejected. Add a GameSale subscription separately; the allowlist alone does not
 activate polling for an unsubscribed board. Keep the original allowlist when
 rolling back to a release that predates GameSale support.
 
+To give subscribed GameSale articles their own polling cycle, set
+`BOARD_FAST=GameSale` and `PTT_FAST_BOARD_CYCLE_INTERVAL=1m`.
+HardwareSale can keep its existing `BOARD_HIGH` cycle, and the normal
+cycle still applies to the remaining boards. Leave `BOARD_FAST` unset
+to use the original two groups. All groups share the same HTTP limiter,
+request budgets and block cooldown.
+
 The `vps-b` role is fail-closed. Startup and the deployment script reject a
 missing or non-canonical allowlist, an ambiguous `JOBS_ENABLED` value, an
 enabled Stock watcher, or enabled comment/push-sum pollers. Existing nodes that

@@ -23,18 +23,26 @@ func TestParseHighBoardsCanonicalizesAndDeduplicatesNames(t *testing.T) {
 	}
 }
 
-func TestExcludeHighBoards(t *testing.T) {
-	original := highBoardSet
-	highBoardSet = map[string]struct{}{"gossiping": {}}
-	defer func() { highBoardSet = original }()
-
-	boards := []*board.Board{
-		{Name: "Gossiping"},
-		{Name: "Stock"},
-	}
-	normal := excludeHighBoards(boards)
-	if len(normal) != 1 || normal[0].Name != "Stock" {
-		t.Fatalf("excludeHighBoards() = %#v, want only Stock", normal)
+func TestPriorityBoardGroupsAssignEachSubscribedBoardToOneWorker(t *testing.T) {
+	active, _ := parseHighBoards("GameSale,HardwareSale,MacShop,PC_Shopping")
+	for _, tc := range []struct {
+		fastList, highList string
+		fast, high, normal []string
+	}{
+		{"GameSale,unused", "HardwareSale,gamesale", []string{"gamesale"}, []string{"hardwaresale"}, []string{"macshop", "pc_shopping"}},
+		{"", "HardwareSale", nil, []string{"hardwaresale"}, []string{"gamesale", "macshop", "pc_shopping"}},
+	} {
+		fast, high, prioritySet := priorityBoardGroups(tc.fastList, tc.highList)
+		names := func(boards []*board.Board) (out []string) {
+			for _, bd := range boards {
+				out = append(out, bd.Name)
+			}
+			return out
+		}
+		got := [][]string{names(intersectHighBoards(fast, active)), names(intersectHighBoards(high, active)), names(excludeBoards(active, prioritySet))}
+		if want := [][]string{tc.fast, tc.high, tc.normal}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("fast=%q high=%q: got %v, want %v", tc.fastList, tc.highList, got, want)
+		}
 	}
 }
 

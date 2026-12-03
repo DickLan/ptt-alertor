@@ -24,7 +24,6 @@ const (
 )
 
 var boardCh = make(chan *board.Board, 700)
-var highBoards, highBoardSet = parseHighBoards(os.Getenv("BOARD_HIGH"))
 
 var keywordSubscribersForBoard = keyword.SubscribersE
 var authorSubscribersForBoard = author.SubscribersE
@@ -110,25 +109,26 @@ func (c Checker) RunContext(parent context.Context) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	var workers sync.WaitGroup
-	// step 1: check boards which one has new articles
-	// check high boards
-	workers.Add(1)
-	go func() {
-		defer workers.Done()
-		for {
-			if ctx.Err() != nil {
-				return
-			}
-			started := time.Now()
-			// BOARD_HIGH is only a priority hint, never an instruction to poll an
-			// otherwise unsubscribed board forever.
-			activeBoards := filterPollingBoards(models.Board().All())
-			checkBoards(ctx, intersectHighBoards(highBoards, activeBoards), checkHighBoardDuration)
-			if !waitForNextCycle(ctx, started, c.highCycle) {
-				return
-			}
+	fast, high, prioritySet := priorityBoardGroups(os.Getenv("BOARD_FAST"), os.Getenv("BOARD_HIGH"))
+	startPriorityWorker := func(boards []*board.Board, cycle time.Duration) {
+		if len(boards) == 0 {
+			return
 		}
-	}()
+		workers.Add(1)
+		go func() {
+			defer workers.Done()
+			for ctx.Err() == nil {
+				started := time.Now()
+				activeBoards := filterPollingBoards(models.Board().All())
+				checkBoards(ctx, intersectHighBoards(boards, activeBoards), checkHighBoardDuration)
+				if !waitForNextCycle(ctx, started, cycle) {
+					return
+				}
+			}
+		}()
+	}
+	startPriorityWorker(fast, jobDurationFromEnv("PTT_FAST_BOARD_CYCLE_INTERVAL", time.Minute))
+	startPriorityWorker(high, c.highCycle)
 
 	// check off peak
 	offPeakCh := make(chan bool)
@@ -164,7 +164,7 @@ func (c Checker) RunContext(parent context.Context) {
 				}
 			default:
 				started := time.Now()
-				checkBoards(ctx, excludeHighBoards(filterPollingBoards(models.Board().All())), duration)
+				checkBoards(ctx, excludeBoards(filterPollingBoards(models.Board().All()), prioritySet), duration)
 				if !waitForNextCycle(ctx, started, c.cycle) {
 					return
 				}
@@ -201,9 +201,20 @@ func (c Checker) RunContext(parent context.Context) {
 	}
 }
 
-func excludeHighBoards(boards []*board.Board) (normalBoards []*board.Board) {
+// A subscribed board belongs to exactly one worker: fast, high, or normal.
+func priorityBoardGroups(fastNames, highNames string) (fast, high []*board.Board, prioritySet map[string]struct{}) {
+	fast, fastSet := parseHighBoards(fastNames)
+	high, prioritySet = parseHighBoards(highNames)
+	high = excludeBoards(high, fastSet)
+	for name := range fastSet {
+		prioritySet[name] = struct{}{}
+	}
+	return fast, high, prioritySet
+}
+
+func excludeBoards(boards []*board.Board, excluded map[string]struct{}) (normalBoards []*board.Board) {
 	for _, bd := range boards {
-		if _, high := highBoardSet[strings.ToLower(bd.Name)]; high {
+		if _, skip := excluded[strings.ToLower(bd.Name)]; skip {
 			continue
 		}
 		normalBoards = append(normalBoards, bd)
